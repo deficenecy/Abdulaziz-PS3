@@ -137,6 +137,24 @@
   count("trophies");
   count("visitors", !memory.get("visitor")).then((ok) => { if (ok && !preview) memory.set("visitor", 1); });
 
+  /* ---------- الألبومات من music.js ---------- */
+  function shelve({ slug, name, by, tracks }) {
+    const cover = `<span class="tile sleeve"><img src="${document.body.dataset.base}images/album-${slug}.webp" width="400" height="400" alt="" loading="lazy" decoding="async"></span>`;
+    const put = (id, title, sub, data) => {
+      const li = document.createElement("li");
+      li.className = "item";
+      li.id = id;
+      Object.assign(li.dataset, data);
+      li.innerHTML = `<button class="open" type="button">${cover}<span class="text"><h3><bdi></bdi></h3><p><bdi></bdi></p></span></button>`;
+      $("h3 bdi", li).textContent = title;
+      $("p bdi", li).textContent = sub;
+      $("#music ul").append(li);
+    };
+    put(slug, name, by, { folder: "" });
+    tracks.forEach(([song, artist, yt, lrc, theme, nudge], i) => put(`${slug}-${i + 1}`, song, artist, { in: slug, act: "listen", yt, lrc: lrc || "", theme: theme || "", nudge: nudge || 0, song, artist }));
+  }
+  (window.MUSIC || []).forEach(shelve);
+
   /* ---------- القائمة ---------- */
   const cats = $$("#xmb section").map((section) => {
     const all = $$(".item", section);
@@ -173,6 +191,8 @@
   // توقيت اللعبة من لحظة الوقوف عليها: الخلفية، ثم الأغنية بعد ثانيتين (WAIT في sound.js)، ثم الفيديو
   const ART_AT = 1500, CLIP_AT = 3250;
   let artOf = "", artTimer = 0;
+  const inAlbum = (li) => !!li.dataset.yt && !li.dataset.art;
+  let spare = ""; // الأغنية اللي ما اشتغلت من يوتيوب، فيشتغل مقطعها
   const showArt = () => {
     const id = view === "off" ? "" : selected().id;
     if (id !== artOf) {
@@ -190,10 +210,12 @@
       for (const img of $$("img", art)) img.classList.remove("on");
       if (id && selected().dataset.art) artTimer = setTimeout(show, ART_AT);
     }
-    SOUND.theme(id && view !== "listen" ? selected().dataset.theme : "");
+    // أغاني الألبومات تشتغل كاملة من يوتيوب (showTune)، ومقطعها القصير احتياط بس
+    const full = id && inAlbum(selected()) && !framed;
+    SOUND.theme(id && view !== "listen" && (!full || spare === id) ? selected().dataset.theme : "");
     // أغاني القسم تتحمل من أول ما توصله
     const { items, at } = cats[now];
-    if (id && selected().dataset.theme) SOUND.ahead((selected().dataset.art ? items : items.slice(Math.max(0, at - 1), at + 2)).map((li) => li.dataset.theme).filter(Boolean));
+    if (id && selected().dataset.theme && !full) SOUND.ahead((selected().dataset.art ? items : items.slice(Math.max(0, at - 1), at + 2)).map((li) => li.dataset.theme).filter(Boolean));
   };
   for (const li of $$("[data-art]")) {
     const img = new Image();
@@ -328,7 +350,7 @@
     if (li.dataset.panel) return openPanel(li.dataset.panel);
     if (li.dataset.act === "none") return;
     if (li.dataset.act) { SOUND.play("enter"); return actions[li.dataset.act](li); }
-    if (li.id === "about" && guest) signIn("");
+    if (li.id === "about" && guest) { SOUND.play("enter"); return signIn(""); }
     const page = li.id && pageOf(li);
     if (page) {
       if (swap && !framed) history.replaceState({ page: li.id }, "", "#" + li.id); else remember({ page: li.id }, "#" + li.id);
@@ -979,13 +1001,33 @@
     for (const li of cat.items) li.classList.toggle("current", li.id === "about" ? !guest : li.dataset.act === "login" && $("h3", li).textContent === guest);
     root.classList.toggle("as-guest", !!guest);
   }
-  function signIn(name) {
+  // مثل الجهاز: تظلم الشاشة، تطلع الموجة من جديد، ثم قائمة المستخدم. بدون شعار التشغيل ونغمته وتنبيهه
+  async function signIn(name) {
+    if (view === "store") return;
+    view = "store";
+    hints();
+    showArt();
+    root.classList.add("dark", "switching");
+    await pause(1000);
     guest = name;
     memory.set("user", name);
+    closeFolder();
+    cats.forEach((cat) => { cat.at = Number(cat.section.dataset.start) || 0; });
+    now = 0;
     drawUsers();
+    cats[0].at = Math.max(0, cats[0].items.findIndex((li) => li.matches(".current")));
     applySettings();
     layout();
-    signedIn();
+    WAVE.intro();
+    root.classList.remove("dark");
+    await pause(2600);
+    WAVE.settle();
+    root.classList.remove("switching");
+    view = "menu";
+    SOUND.syncMusic();
+    layout();
+    focus();
+    setTimeout(signedIn, 900);
   }
   function removeUser(li) {
     const name = $("h3", li).textContent;
@@ -1006,7 +1048,7 @@
     read(li) { readMail(mails.find((m) => m.li === li)); },
     compose() { compose(); },
     me() { remember({ page: "about" }, "#about"); showPage("about"); },
-    login(li) { const name = $("h3", li).textContent; if (name !== guest) signIn(name); focus(); },
+    login(li) { const name = $("h3", li).textContent; if (name !== guest) signIn(name); else focus(); },
     power() {
       ask({ text: say("تبي تطفي النظام؟", "Do you want to turn off the system?"), answers: [[YES, async () => {
         view = "store";
@@ -1108,24 +1150,26 @@
 
   /* ---------- الأغنية كاملة من يوتيوب ---------- */
   const player = $("#player"), tube = "https://www.youtube-nocookie.com";
-  let tracks = [], turn = 0, frame = null, playing = -1;
+  let tracks = [], turn = 0, frame = null, playing = -1, heard = 0;
   const tell = (func, args = []) => frame?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), tube);
   function listen(li, swap = false) {
     // داخل تغريدة ما يشتغل يوتيوب، فتفتح الأغنية في صفحتها
     if (framed) return void open("https://www.youtube.com/watch?v=" + li.dataset.yt, "_blank", "noopener");
     if (swap && history.state?.panel) history.replaceState({ listen: li.id }, ""); else remember({ listen: li.id });
     tracks = li.dataset.art ? [li] : cats[now].items; // أغنية اللعبة تعيد نفسها، والألبوم يكمل للي بعدها
+    const from = tune?.li === li ? Math.floor(clock()) : 0; // يكمل من نفس اللحظة
     view = "listen";
     root.classList.add("listening");
     $("#xmb").inert = true;
-    playSong(tracks.indexOf(li));
+    playSong(tracks.indexOf(li), from);
     player.focus({ preventScroll: true });
     layout();
   }
-  function playSong(i) {
+  function playSong(i, from = 0) {
     const li = tracks[turn = i], id = li.dataset.yt;
     if (!li.dataset.art) cats[now].at = i; // لما ترجع تكون واقف على آخر أغنية سمعتها
     playing = -1;
+    heard = from;
     $(".track img", player).src = $(".tile img:not(.disc)", li).src;
     $(".track", player).classList.toggle("game", !!li.dataset.art);
     $(".track b", player).textContent = li.dataset.song;
@@ -1133,7 +1177,7 @@
     frame?.remove();
     frame = Object.assign(document.createElement("iframe"), { title: li.dataset.song, allow: "autoplay; encrypted-media; fullscreen", referrerPolicy: "strict-origin-when-cross-origin" });
     frame.onload = ({ target }) => target.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: 1 }), tube);
-    frame.src = `${tube}/embed/${id}?` + new URLSearchParams({ autoplay: 1, playsinline: 1, rel: 0, enablejsapi: 1, origin: location.origin, hl: root.lang, ...(settings.sound ? {} : { mute: 1 }), ...(li.dataset.art ? { loop: 1, playlist: id } : {}) });
+    frame.src = `${tube}/embed/${id}?` + new URLSearchParams({ autoplay: 1, playsinline: 1, rel: 0, enablejsapi: 1, origin: location.origin, hl: root.lang, ...(settings.sound ? {} : { mute: 1 }), ...(from > 0 ? { start: from } : {}), ...(li.dataset.art ? { loop: 1, playlist: id } : {}) });
     $(".screen", player).append(frame);
   }
   function skip(step) {
@@ -1145,6 +1189,7 @@
     if (event.origin !== tube || !frame || event.source !== frame.contentWindow) return;
     let info;
     try { info = JSON.parse(event.data).info; } catch { return; }
+    if (typeof info?.currentTime === "number") heard = info.currentTime;
     if (typeof info?.playerState !== "number" || info.playerState === playing) return;
     playing = info.playerState;
     if (playing === 0 && tracks.length > 1) playSong((turn + 1) % tracks.length);
@@ -1155,6 +1200,7 @@
   $(".screen", player).onpointerleave = () => (over = false);
   addEventListener("blur", () => setTimeout(() => { if (over && view === "listen" && document.activeElement === frame) player.focus({ preventScroll: true }); }, 60));
   function hidePlayer() {
+    left = { li: tracks[turn], at: Math.floor(heard) };
     frame?.remove();
     frame = null;
     view = "menu";
@@ -1163,6 +1209,135 @@
     layout();
     focus();
   }
+
+  /* ---------- الأغنية وكلماتها لما توقف عليها ---------- */
+  // يوتيوب يتحمّل بعد 0.6 ثانية ويبدأ عند 1.5، والكلمات من lrclib.net تمشي على وقت الأغنية نفسها
+  const LOAD_AT = 600, PLAY_AT = 1500, GIVE_UP = 5000;
+  const live = $("#live"), verse = $(".verse", live), lines = $(".lines", live);
+  const words = new Map();
+  let left = null; // آخر أغنية ووقتها، عشان تكمل لما ترجع من المشغّل الكبير
+  let tune = null, tuneOn = "", tuneTimers = [], tuneLoop = 0;
+  const cue = (func, args = []) => tune?.frame?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), tube);
+  // وقت الأغنية الحين: آخر وقت وصل من يوتيوب ومعه اللي مشى بعده
+  const clock = () => (!tune ? 0 : tune.at + (tune.state === 1 ? (performance.now() - tune.stamp) / 1000 : 0));
+  // لو الموقع زحمة (429) نعيد المحاولة بعد شوي
+  async function fetchWords(id, left = 3) {
+    const r = await fetch("https://lrclib.net/api/get/" + id);
+    if (r.ok) return r.json();
+    if (r.status !== 429 || !left) throw 0;
+    await pause(Math.min(15, Number(r.headers.get("retry-after")) || 3) * 1000);
+    return fetchWords(id, left - 1);
+  }
+  function lyrics(id) {
+    if (!id) return Promise.resolve([]);
+    if (!words.has(id)) words.set(id, fetchWords(id).then(({ syncedLyrics }) => {
+      const list = [];
+      for (const row of (syncedLyrics || "").split("\n")) {
+        const text = row.replace(/\[[\d:.]+\]/g, "").trim();
+        for (const [, m, s] of row.matchAll(/\[(\d+):([\d.]+)\]/g)) list.push({ at: m * 60 + +s, text });
+      }
+      list.sort((a, b) => a.at - b.at);
+      return list.filter((l, i) => l.text || (list[i - 1]?.text && list[i + 1]));
+    }).catch(() => { words.delete(id); return []; }));
+    return words.get(id);
+  }
+  function showTune() {
+    const li = selected();
+    const id = view === "menu" && inAlbum(li) && !framed && settings.sound && settings.music && !document.hidden ? li.id : "";
+    if (id === tuneOn) return;
+    tuneOn = id;
+    hushTune();
+    if (!id) return;
+    if (left?.li !== li) left = null;
+    tuneTimers = [setTimeout(() => startTune(li), LOAD_AT)];
+  }
+  function hushTune() {
+    tuneTimers.forEach(clearTimeout);
+    clearInterval(tuneLoop);
+    spare = "";
+    root.classList.remove("singing", "sung", "tap");
+    if (!tune) return;
+    left = { li: tune.li, at: tune.state > 0 ? Math.floor(clock()) : 0 };
+    tune.frame.remove();
+    tune = null;
+  }
+  function startTune(li) {
+    const frame = Object.assign(document.createElement("iframe"), { title: li.dataset.song, tabIndex: -1, allow: "autoplay; encrypted-media", referrerPolicy: "strict-origin-when-cross-origin" });
+    const mine = tune = { li, frame, at: 0, stamp: 0, state: -1, list: [], line: -2 };
+    const due = performance.now() + PLAY_AT - LOAD_AT;
+    frame.onload = () => frame.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: 2 }), tube);
+    mine.ready = () => {
+      if (mine.asked) return;
+      mine.asked = true;
+      tuneTimers.push(setTimeout(() => cue("playVideo"), Math.max(0, due - performance.now())));
+    };
+    frame.src = `${tube}/embed/${li.dataset.yt}?` + new URLSearchParams({ playsinline: 1, rel: 0, controls: 0, disablekb: 1, enablejsapi: 1, origin: location.origin, hl: root.lang, ...(left?.at ? { start: left.at } : {}) });
+    $(".tube", live).replaceChildren(frame);
+    // الآيفون يمنع التشغيل التلقائي أحيانًا: يشتغل المقطع القصير، والفيديو يبقى للضغط
+    tuneTimers.push(setTimeout(() => { if (tune === mine && !mine.ad && ![1, 2].includes(mine.state)) { spare = li.id; root.classList.add("singing", "tap"); showArt(); } }, GIVE_UP));
+    lyrics(li.dataset.lrc).then((list) => { if (tune === mine) { mine.list = list.map((l) => ({ ...l, at: l.at + +li.dataset.nudge })); drawLines(); } });
+  }
+  function drawLines() {
+    lines.replaceChildren(...tune.list.map(({ text }) => {
+      const p = document.createElement("p");
+      p.dir = "auto";
+      p.textContent = text || "♪";
+      return p;
+    }));
+    tune.line = -2;
+    follow();
+  }
+  function follow() {
+    if (!tune) return;
+    const t = clock() + 0.12; // السطر ينوّر مع أول حرف
+    let i = -1;
+    while (tune.list[i + 1]?.at <= t) i++;
+    root.classList.toggle("sung", tune.state > 0 && tune.list.length > 0);
+    if (i === tune.line) return;
+    tune.line = i;
+    const all = [...lines.children];
+    all.forEach((p, j) => { p.classList.toggle("here", j === i); p.classList.toggle("near", Math.abs(j - i) === 1); });
+    const p = all[Math.max(0, i)];
+    if (p) lines.style.transform = `translateY(${-(p.offsetTop + p.offsetHeight / 2)}px)`;
+  }
+  function hearTune(event) {
+    if (event.origin !== tube || !tune || event.source !== tune.frame.contentWindow) return;
+    let data;
+    try { data = JSON.parse(event.data); } catch { return; }
+    if (data.event === "onReady" || data.event === "initialDelivery") tune.ready();
+    const info = data.info;
+    if (!info || typeof info !== "object") return;
+    if (typeof info.currentTime === "number") {
+      // إعلان يوتيوب: وقته يمشي والأغنية لسه ما بدت، فيظهر عشان ينضغط تخطي، وبدون مقطع فوقه
+      if (tune.state === -1 && typeof info.playerState !== "number") {
+        if (info.currentTime > 0 && !tune.ad) { tune.ad = true; spare = ""; root.classList.add("singing", "tap"); showArt(); }
+        return;
+      }
+      tune.at = info.currentTime;
+      tune.stamp = performance.now();
+    }
+    if (typeof info.playerState !== "number" || info.playerState === tune.state) return;
+    if (tune.state === 1 && typeof info.currentTime !== "number") tune.at = clock();
+    tune.stamp = performance.now();
+    tune.state = info.playerState;
+    if (tune.state === 1) {
+      root.classList.add("singing");
+      root.classList.remove("tap");
+      clearInterval(tuneLoop);
+      tuneLoop = setInterval(follow, 60);
+      if (spare) { spare = ""; showArt(); }
+    }
+    if (tune.state === 0) {
+      const { items, at } = cats[now];
+      if (items.length > 1) return goItem((at + 1) % items.length);
+      cue("seekTo", [0, true]);
+      cue("playVideo");
+    }
+  }
+  addEventListener("message", hearTune);
+  document.addEventListener("visibilitychange", showTune);
+  addEventListener("blur", () => setTimeout(() => { if (tune && document.activeElement === tune.frame) focus(); }, 60));
+  addEventListener("resize", () => { if (tune) { tune.line = -2; follow(); } });
 
   /* ---------- فيديو اللعبة داخل صورتها ---------- */
   let clipOn = "", clipTimer = 0, clipLoop = 0, clipBox = null;
@@ -1244,6 +1419,7 @@
     $("#hint-back").hidden = !["panel", "page", "listen"].includes(view);
     showShop();
     showClip();
+    showTune();
   }
   $("#hint-enter").onclick = () => {
     if (view === "panel") (document.activeElement.closest("#panel button") || $("button", panel)).click();
@@ -1426,6 +1602,7 @@
   WAVE.set(settings.color);
   applySound();
   drawUsers();
+  if (guest) cats[0].at = cats[0].items.findIndex((li) => li.matches(".current"));
   layout();
   hints();
   $("#xmb").inert = true; // قبل التشغيل ما يوصلها زر Tab

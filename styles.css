@@ -132,6 +132,7 @@ html:not(.js) .cover { max-width: 100%; }
 #letter { margin-inline-start: 1em; }
 .has-mail :is(#letter, #unread) { display: block; }
 .as-guest #who img { display: none; }
+.switching :is(#xmb, #clock, #art) { opacity: 0 !important; transition: none; }
 #news { display: none; overflow: hidden; margin-inline: 1.35vw 5.8vw; font-size: .74em; line-height: 1.45; }
 .wired #news { display: block; }
 #news span { display: inline-block; min-height: 1.45em; }
@@ -381,6 +382,25 @@ form .go { justify-self: start; margin: 0; }
 #splash img { width: min(61vw, 1175px); opacity: 0; transition: opacity .3s; }
 .splashing #splash img { opacity: 1; }
 
+/* الأغنية وأنت واقف عليها: الكلمات بالجنب، والسطر اللي ينغنى في الوسط */
+#live { position: fixed; pointer-events: none; z-index: 3; inset-inline-end: 4.2vw; top: 17.5vh; bottom: 5vh; width: min(35vw, 660px); display: flex; flex-direction: column; justify-content: flex-end; gap: 3vh; opacity: 0; visibility: hidden; transition: opacity .5s, visibility .5s; }
+.singing #live { opacity: 1; visibility: visible; }
+.verse { position: relative; flex: 1; overflow: hidden; opacity: 0; transition: opacity .6s; -webkit-mask: linear-gradient(#0000, #000 26% 74%, #0000); mask: linear-gradient(#0000, #000 26% 74%, #0000); }
+.sung .verse { opacity: 1; }
+.lines { position: absolute; inset: 50% 0 auto; transition: transform .5s var(--ease); }
+.lines p { padding-block: .8vh; font: 400 clamp(17px, 2.9vh, 36px)/1.35 Rodin, Vazir, Tahoma, sans-serif; text-shadow: 0 1px 4px #0008; opacity: .3; transition: opacity .3s; }
+.lines .near { opacity: .55; }
+.lines .here { opacity: 1; -webkit-text-stroke: .5px #fff; text-shadow: 0 0 4px #ffffffd0, 0 0 11px #ffffffb0, 0 1px 3px #0009; }
+.tube { flex: none; height: max(200px, 24vh); aspect-ratio: 16 / 9; border: 1px solid #fff6; background: #000; box-shadow: 0 4px 24px #0008; }
+.tap .tube { pointer-events: auto; } /* الآيفون منع التشغيل، فيضغط الزائر بنفسه */
+.now-on { direction: ltr; }
+.tube iframe { display: block; width: 100%; height: 100%; border: 0; }
+#music .item[data-in]:not(.sel) h3 { white-space: nowrap; }
+#music .item[data-in]:not(.sel) h3 bdi { display: block; overflow: hidden; text-overflow: ellipsis; padding-block: .3em; margin-block: -.3em; text-align: left; }
+[lang=ar] #music .item[data-in]:not(.sel) h3 bdi { text-align: right; }
+#music .item[data-in] .text { max-width: calc(23vw + var(--text)); }
+#music .sel[data-in] h3 { white-space: normal; overflow: visible; }
+
 /* فيديو اللعبة */
 .tile .clip { position: absolute; inset: 0; overflow: hidden; border-radius: 6px; background: #000; opacity: 0; transition: opacity .5s; }
 .clip.on { opacity: 1; }
@@ -501,6 +521,11 @@ form .go { justify-self: start; margin: 0; }
   .clip-icon { left: calc(50% - 44px); }
   .item.parent:is([data-in], #mbox) .tile { transform: scale(1); }
   .sel[data-in] .open .tile.sleeve { --s: 72px; }
+  #live { inset: calc(27vh + 168px) 16px max(12px, env(safe-area-inset-bottom)); width: auto; align-items: center; gap: 12px; }
+  .now-on, .tube { max-width: 100%; }
+  #live .verse { align-self: stretch; text-align: center; }
+  #music .item[data-in] .text { max-width: none; }
+  .singing #music .item:not(.sel, .parent, .over) { opacity: 0 !important; }
   .item.sel:is([data-in="mbox"], [data-in="received"], [data-in="sent"]) .tile { transform: scale(1.2); }
   .choosing .pal.sel { --by: 34px; }
   .choosing .pal.sel .pal-card, .choosing .pal.sel .pal-card img { height: 92px; }
@@ -550,6 +575,8 @@ form .go { justify-self: start; margin: 0; }
   #boot .warning { inset-inline-start: 9%; width: 82%; }
 }
 @media (max-height: 520px) {
+  #live { top: 56px; bottom: 10px; width: 30vw; gap: 8px; }
+  .tube { width: min(100%, 250px); height: 200px; aspect-ratio: auto; }
   :root { --icon: 34px; --cat: 46px; --text: 58px; --head: 60px; --game: 118px; --game-small: 66px; }
   .sel .tile.wide + .text { padding-inline-start: 72px; }
   .wired #news { display: none; }
